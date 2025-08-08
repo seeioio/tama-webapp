@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tamagotchi</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .wrap { padding:16px; max-width:520px; margin:0 auto; }
+    .card { border-radius:16px; padding:16px; background: var(--bg,#1e1e1e); color: var(--fg,#fff); box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+    .header { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+    .avatar { font-size:40px; line-height:1; }
+    .title { font-size:20px; font-weight:700; margin:0; }
+    .subtitle { margin:4px 0 0; opacity:.8; font-size:13px; }
+    .bar { height:12px; border-radius:8px; background:#00000022; overflow:hidden; }
+    .fill { height:100%; width:50%; background: linear-gradient(90deg, #2b8aff, #22cc88); }
+    .row { display:grid; grid-template-columns:100px 1fr 44px; align-items:center; gap:10px; margin:10px 0; }
+    .val { text-align:right; opacity:.9; font-variant-numeric: tabular-nums; }
+    .btns { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+    button { padding:12px; border:0; border-radius:12px; font-weight:700; color:#fff; background:#2b8aff; cursor:pointer; }
+    button.secondary { background:#6c7a89; }
+    .footer { margin-top:12px; font-size:12px; opacity:.7; text-align:center; }
+    .name-edit { display:flex; gap:8px; margin:6px 0 0; }
+    .name-edit input { flex:1; padding:8px 10px; border-radius:10px; border:1px solid #ffffff22; background:#00000018; color:inherit; }
+    .name-edit button { padding:8px 12px; border-radius:10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="header">
+        <div class="avatar" id="avatar">🐱</div>
+        <div style="flex:1">
+          <h1 class="title" id="petName">Котя</h1>
+          <p class="subtitle" id="hello">Твой питомец</p>
+          <div class="name-edit">
+            <input id="nameInput" placeholder="Новое имя" maxlength="20" />
+            <button class="secondary" id="renameBtn">Переименовать</button>
+          </div>
+        </div>
+        <div><button class="secondary" id="switchBtn" title="Сменить вид">🐱/🐶/🦊</button></div>
+      </div>
+
+      <div class="row"><div>Сытость</div><div class="bar"><div class="fill" id="bar_satiety"></div></div><div class="val" id="val_satiety">80</div></div>
+      <div class="row"><div>Энергия</div><div class="bar"><div class="fill" id="bar_energy"></div></div><div class="val" id="val_energy">80</div></div>
+      <div class="row"><div>Чистота</div><div class="bar"><div class="fill" id="bar_hygiene"></div></div><div class="val" id="val_hygiene">80</div></div>
+      <div class="row"><div>Радость</div><div class="bar"><div class="fill" id="bar_fun"></div></div><div class="val" id="val_fun">80</div></div>
+
+      <div class="btns">
+        <button onclick="act('feed')">🍗 Кормить</button>
+        <button onclick="act('play')">🎾 Играть</button>
+        <button onclick="act('sleep')" class="secondary">😴 Спать</button>
+        <button onclick="act('wash')" class="secondary">🧼 Мыть</button>
+      </div>
+      <div class="footer">Демо: статы локальные, действия уходят в бота.</div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp; tg?.expand(); tg?.ready();
+    function applyTheme() {
+      const tp = tg?.themeParams || {};
+      document.querySelector('.card').style.background = tp.secondary_bg_color || '#1e1e1e';
+      document.body.style.background = tp.bg_color || '#111';
+      document.body.style.color = tp.text_color || '#fff';
+      document.querySelectorAll('button').forEach(b => {
+        if (!b.classList.contains('secondary')) b.style.background = tp.button_color || '#2b8aff';
+        b.style.color = tp.button_text_color || '#fff';
+      });
+    } applyTheme(); tg?.onEvent('themeChanged', applyTheme);
+
+    const speciesCycle = ['🐱','🐶','🦊'];
+    let state = JSON.parse(localStorage.getItem('tama_state') || 'null') || { name:'Котя', species:'🐱', satiety:80, energy:80, hygiene:80, fun:80, last:Date.now() };
+    const clamp = v => Math.max(0, Math.min(100, Math.round(v)));
+    const save = () => localStorage.setItem('tama_state', JSON.stringify(state));
+    function setBar(k, v){ document.getElementById('val_'+k).textContent = v; document.getElementById('bar_'+k).style.width = v + '%'; }
+    function render(){
+      document.getElementById('avatar').textContent = state.species;
+      document.getElementById('petName').textContent = state.name;
+      ['satiety','energy','hygiene','fun'].forEach(k => setBar(k, state[k]));
+      const u = tg?.initDataUnsafe?.user; document.getElementById('hello').textContent = u ? `Привет, ${u.first_name}!` : 'Твой питомец';
+    }
+    function decay(){
+      const now = Date.now(), dt = (now - state.last)/60000;
+      if (dt>0){ state.satiety=clamp(state.satiety-6*dt); state.energy=clamp(state.energy-5*dt); state.hygiene=clamp(state.hygiene-4*dt); state.fun=clamp(state.fun-4*dt); state.last=now; save(); render(); }
+    } setInterval(decay, 10000);
+    function bump(k,d){ state[k]=clamp(state[k]+d); save(); render(); }
+
+    function act(action){
+      if (action==='feed') bump('satiety',+25);
+      if (action==='play'){ bump('fun',+20); bump('energy',-8); }
+      if (action==='sleep'){ bump('energy',+35); bump('fun',-5); }
+      if (action==='wash'){ bump('hygiene',+25); bump('energy',-3); }
+      tg?.HapticFeedback?.impactOccurred('light');
+      tg?.sendData(JSON.stringify({ action }));
+    }
+
+    document.getElementById('renameBtn').onclick = () => {
+      const v = document.getElementById('nameInput').value.trim(); if (!v) return;
+      state.name=v; save(); render(); document.getElementById('nameInput').value='';
+      tg?.sendData(JSON.stringify({ action:'rename', name:v }));
+    };
+    document.getElementById('switchBtn').onclick = () => {
+      const i=(speciesCycle.indexOf(state.species)+1)%speciesCycle.length; state.species=speciesCycle[i]; save(); render();
+      tg?.sendData(JSON.stringify({ action:'species', emoji: state.species }));
+    };
+    render(); decay();
+  </script>
+</body>
+</html>
